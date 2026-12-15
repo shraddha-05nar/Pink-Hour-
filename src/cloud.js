@@ -86,6 +86,112 @@ export function setupCloud() {
   el('cloud-push').onclick = async () => { if(blocked)return status('Resolve the conflict by loading the cloud copy first.'); dirty=true; await push(); };
   el('cloud-pull').onclick = async () => { if(busy)return; if(!confirm('Replace local data with the latest cloud copy? A JSON backup will be downloaded first.'))return; try { const row=await readCloud(); if(!row)return status('No cloud copy yet.'); backup(); blocked=true; window.pinkApp.replace(row.state); version=Number(row.version); localStorage.setItem(versionKey,String(version)); localStorage.removeItem(pendingKey); dirty=false;blocked=false;status('Cloud loaded'); }catch(e){status(e.message);} };
   el('cloud-logout').onclick = async () => { if(busy)return status('Wait until sync finishes.'); if(dirty&&!blocked)await push(); if(dirty||blocked){if(!confirm('Local changes may not be synced. Download a backup and sign out?'))return;backup();} const {error}=await client.auth.signOut(); if(error)return status(error.message); clearTimeout(timer); user=null; dirty=false; blocked=false; window.pinkApp.restoreDefault(); [ownerKey,pendingKey,versionKey].forEach(k=>localStorage.removeItem(k)); await connect(null); el('cloud-dialog').close(); };
+  
+// Forgot Password
+const forgotButton = document.createElement('button');
+forgotButton.type = 'button';
+forgotButton.textContent = 'Forgot password?';
+forgotButton.style.marginTop = '12px';
+
+el('cloud-form').appendChild(forgotButton);
+
+forgotButton.onclick = async () => {
+    const emailInput = el('cloud-email');
+
+    if (!emailInput.value || !emailInput.reportValidity()) {
+        status('Please enter your registered email address.');
+        return;
+    }
+
+    forgotButton.disabled = true;
+
+    try {
+        const { error } = await client.auth.resetPasswordForEmail(
+            emailInput.value.trim(),
+            {
+                redirectTo: window.location.origin
+            }
+        );
+
+        if (error) {
+            status(error.message);
+        } else {
+            status('If the account exists, a reset link has been sent.');
+        }
+    } finally {
+        forgotButton.disabled = false;
+    }
+};
+
+// New password dialog
+const recoveryDialog = document.createElement('dialog');
+
+recoveryDialog.innerHTML = `
+    <form id="recovery-form">
+        <h2>Reset your password 🌸</h2>
+        <p>Choose a new password for your PINK HOUR account.</p>
+
+        <label>New password</label>
+        <input id="new-password" type="password"
+               minlength="8" required autocomplete="new-password">
+
+        <label>Confirm password</label>
+        <input id="confirm-password" type="password"
+               minlength="8" required autocomplete="new-password">
+
+        <button class="primary" type="submit"
+                style="margin-top:16px">
+            Update password
+        </button>
+
+        <p id="recovery-message"></p>
+    </form>
+`;
+
+document.body.appendChild(recoveryDialog);
+
+// Detect password recovery link
+client.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY' && session) {
+        setTimeout(() => {
+            if (el('cloud-dialog').open) {
+                el('cloud-dialog').close();
+            }
+
+            if (!recoveryDialog.open) {
+                recoveryDialog.showModal();
+            }
+        }, 0);
+    }
+});
+
+// Save the new password
+el('recovery-form').onsubmit = async (event) => {
+    event.preventDefault();
+
+    const password = el('new-password').value;
+    const confirmPassword = el('confirm-password').value;
+    const message = el('recovery-message');
+
+    if (password !== confirmPassword) {
+        message.textContent = 'Passwords do not match.';
+        return;
+    }
+
+    const { error } = await client.auth.updateUser({
+        password: password
+    });
+
+    if (error) {
+        message.textContent = error.message;
+        return;
+    }
+
+    el('recovery-form').reset();
+    recoveryDialog.close();
+    alert('Password updated successfully! 🌸');
+};
+
   client.auth.getSession().then(({data,error}) => error ? status(error.message) : connect(data.session?.user || null));
   window.addEventListener('online', () => { if(dirty&&!blocked)push(); });
 }
