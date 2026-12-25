@@ -21,7 +21,7 @@ function agenda(d){let k=dateKey(d);return data.events.filter(e=>e.date===k).sor
 function reorder(id){if(!dragId||dragId===id)return;let i=data.tasks.findIndex(t=>t.id===dragId),j=data.tasks.findIndex(t=>t.id===id);data.tasks.splice(j,0,data.tasks.splice(i,1)[0]);save();render()}function planner(){let ts=data.tasks.filter(t=>t.date===selected&&!t.archived),r=data.reviews[selected]||{},questions=['What did I accomplish today?','What distracted me?','What should I improve tomorrow?','Tomorrow’s top three priorities'];return datebar('day')+'<div class="two">'+panel('Daily plan · drag to reorder',ts.map(t=>taskRow(t,true)).join('')+(!ts.length?empty('No tasks planned.'):'')+'<button onclick="taskForm()">＋ Add task</button>')+panel('Planned vs actual',ts.map(t=>{let actual=data.sessions.filter(s=>s.taskId===t.id&&s.mode==='focus'&&dateKey(s.start)===selected).reduce((n,s)=>n+s.activeMs,0);return '<div class="item"><div class="grow">'+esc(t.title)+'<br><small>'+esc(t.start||'Unscheduled')+' '+esc(t.end||'')+' · '+dur(actual)+' / '+t.estimate*data.settings.focus+'m</small>'+progress(pct(actual,t.estimate*data.settings.focus*60000))+'</div></div>'}).join('')+ '<p class="muted">'+ts.filter(t=>!t.completedAt).length+' unfinished tasks</p>')+'</div>'+panel('Daily review','<form onsubmit="saveReview(event)">'+questions.map((q,i)=>'<label>'+q+'</label><textarea name="q'+i+'" rows="3">'+esc(r['q'+i]||'')+'</textarea>').join('')+'<button class="primary" style="margin-top:12px">Save review</button></form>')}
 function saveReview(e){e.preventDefault();data.reviews[selected]=Object.fromEntries(new FormData(e.target));save();alert('Review saved.')}
 /* PINK HOUR Pomodoro: one timer state for the dashboard and the mini window. */
-let pomodoroAudio = null, widgetRoot = null, pipWindow = null, widgetDismissed = false, pipOpening = false;
+let pomodoroAudio = null, widgetDismissed = false, desktopLastState = '';
 function timerPreference(name, fallback) {
   return data.settings[name] ?? fallback;
 }
@@ -62,167 +62,52 @@ function ringPomodoro() {
     }
   } catch { /* Audio availability should never block a session. */ }
 }
-const widgetStyles = `
-#pink-mini-timer { box-sizing:border-box; width:258px; max-width:calc(100vw - 16px); padding:10px 12px 12px; color:#642b43; background:#fff5f8; border:1px solid #ecc4d3; border-radius:20px; box-shadow:0 12px 42px #652b4335; font:500 13px/1.35 system-ui,sans-serif; text-align:center; }
-#pink-mini-timer[hidden] {display:none!important}
-#pink-mini-timer:not(.in-pip) {position:fixed; bottom:76px; right:20px; z-index:9999; max-height:calc(100dvh - 16px); overflow:auto}
-#pink-mini-timer * {box-sizing:border-box}
-#pink-mini-timer .mini-top {display:flex; align-items:center; justify-content:space-between; gap:4px; cursor:grab; touch-action:none; user-select:none; padding:0 0 4px; font-size:11px; font-weight:800; letter-spacing:.075em; color:#a15974}
-#pink-mini-timer .mini-top:active {cursor:grabbing}
-#pink-mini-timer .mini-brand {display:flex; align-items:center; gap:5px}
-#pink-mini-timer .mini-icon {padding:2px 6px; min-width:28px; min-height:28px; font-size:16px; border:0; background:transparent; color:#a15974; cursor:pointer}
-#pink-mini-timer .mini-mode {display:inline-flex; align-items:center; justify-content:center; padding:3px 12px; border-radius:100px; background:#f6dbe4; color:#a13b62; font-size:11px; font-weight:750}
-#pink-mini-timer[data-mode="break"] .mini-mode {background:#dceee0; color:#397248}
-#pink-mini-timer .mini-art {height:91px; display:grid; place-items:center; margin:4px 0 2px}
-#pink-mini-timer .tomato {position:relative; height:78px; width:104px; background:radial-gradient(ellipse at 29% 20%,#ffb3a5 0%,#fb6a61 23%,#f24149 50%,#d51c38 100%); border-radius:48% 48% 47% 47% / 46% 46% 55% 55%; box-shadow:inset -6px -9px 10px #9f0c2b2e,0 6px 9px #b22b3b20; transform-origin:50% 86%; }
-#pink-mini-timer[data-running="true"] .tomato {animation:pink-tomato-tick 1.8s ease-in-out infinite}
-#pink-mini-timer .tomato:before {content:""; position:absolute; inset:3px 25px 3px; border-radius:50%; box-shadow:inset 4px 0 6px #ff9a8144,inset -4px 0 6px #cf1c3544; pointer-events:none}
-#pink-mini-timer .tomato-stem {position:absolute; left:48%; top:-9px; width:7px; height:17px; background:linear-gradient(90deg,#1d7741,#58a45c); border-radius:3px 3px 0 0; transform:rotate(8deg)}
-#pink-mini-timer .tomato-leaves {position:absolute; left:24px; top:-3px; width:56px; height:19px; background:linear-gradient(135deg,#62a459,#21773f); clip-path:polygon(50% 5%,65% 24%,100% 14%,73% 50%,95% 92%,57% 63%,51% 99%,43% 63%,8% 87%,25% 48%,0 17%,34% 24%)}
-#pink-mini-timer .tomato-arrow {position:absolute; top:27px; left:calc(50% - 5px); width:10px; height:8px; background:#fff2e9; clip-path:polygon(0 0,100% 0,50% 100%); z-index:1}
-#pink-mini-timer .tomato-dial {position:absolute; inset:37px 0 11px; overflow:hidden; border-top:3px solid #ba2340; border-radius:0 0 48% 48% / 0 0 70% 70%; background:#ef4656; color:#fff9ed}
-#pink-mini-timer .tomato-ticks {height:9px; background:repeating-linear-gradient(90deg,#fff5e8 0 1px,transparent 1px 5px); background-position:var(--dial-shift,0px) 0; transition:background-position .25s linear}
-#pink-mini-timer .tomato-numbers {display:flex; justify-content:space-evenly; font:700 8px/1.2 system-ui,sans-serif; margin:1px 4px 0}
-#pink-mini-timer .mini-clock {font:750 38px/1 system-ui,sans-serif; letter-spacing:-2px; font-variant-numeric:tabular-nums; color:#56283e}
-#pink-mini-timer .mini-topic {font-size:12px; font-weight:650; color:#9b5670; margin:5px 0 10px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
-#pink-mini-timer .mini-progress {height:4px;background:#efd4de;border-radius:4px;overflow:hidden;margin:5px 0 9px}
-#pink-mini-timer .mini-progress > span {height:100%;display:block;background:#e66a91;border-radius:4px;width:0%;transition:width .25s linear}
-#pink-mini-timer[data-mode="break"] .mini-progress > span {background:#6ebd82}
-#pink-mini-timer .mini-actions {display:flex; gap:6px; justify-content:center}
-#pink-mini-timer .mini-action {font:700 12px/1 system-ui,sans-serif; min-height:34px; padding:8px 14px; border-radius:10px; border:1px solid #ecc4d3; background:#fff; color:#7e3655; cursor:pointer; flex:1}
-#pink-mini-timer .mini-action.primary {background:#bc5178;color:white;border-color:#bc5178}
-#pink-mini-timer.in-pip {position:relative; width:100%; max-width:none; min-height:100%; border:0; border-radius:0; box-shadow:none; display:flex; flex-direction:column; justify-content:center}
-#pink-mini-timer.in-pip .mini-top {cursor:default}
-#pink-mini-timer.in-pip .mini-float {display:none}
-@keyframes pink-tomato-tick {0%,100%{transform:rotate(-3deg) translateY(0)}50%{transform:rotate(3deg) translateY(-2px)}}
-@media (prefers-reduced-motion:reduce) {#pink-mini-timer .tomato {animation:none!important} #pink-mini-timer .tomato-ticks,#pink-mini-timer .mini-progress>span {transition:none!important}}
-`;
-function installWidgetStyles(doc) {
-  if (doc.getElementById('pink-mini-style')) return;
-  const style = doc.createElement('style'); style.id='pink-mini-style'; style.textContent=widgetStyles; doc.head.appendChild(style);
-}
-function getWidgetRoot() {
-  if (widgetRoot) return widgetRoot;
-  installWidgetStyles(document);
-  widgetRoot = document.createElement('div'); widgetRoot.setAttribute('role','complementary');
-  widgetRoot.id='pink-mini-timer'; widgetRoot.hidden=true; widgetRoot.setAttribute('aria-label','Floating Pomodoro timer');
-  widgetRoot.innerHTML=`
-    <div class="mini-top" data-mini-drag><div class="mini-brand">✿ PINK HOUR</div><div>
-      <button class="mini-icon mini-float" data-mini-float title="Open always-on-top timer" aria-label="Open always-on-top timer">↗</button>
-      <button class="mini-icon" data-mini-hide title="Hide mini timer" aria-label="Hide mini timer">×</button></div></div>
-    <div><span class="mini-mode">FOCUS</span></div>
-    <div class="mini-art" aria-hidden="true"><div class="tomato"><div class="tomato-stem"></div><div class="tomato-leaves"></div><div class="tomato-arrow"></div><div class="tomato-dial"><div class="tomato-ticks"></div><div class="tomato-numbers"><span>15</span><span>10</span><span>5</span><span>0</span><span>55</span></div></div></div></div>
-    <div class="mini-clock" role="timer" aria-label="Time remaining">25:00</div>
-    <div class="mini-topic"></div>
-    <div class="mini-progress"><span></span></div>
-    <div class="mini-actions"><button class="mini-action primary" data-mini-pause>Pause</button><button class="mini-action" data-mini-end>End</button></div>`;
-  widgetRoot.querySelector('[data-mini-pause]').onclick=()=>startPause(false);
-  widgetRoot.querySelector('[data-mini-end]').onclick=()=>finishTimer(false);
-  widgetRoot.querySelector('[data-mini-float]').onclick=()=>openTimerWidget();
-  widgetRoot.querySelector('[data-mini-hide]').onclick=()=>{widgetDismissed=true; closeTimerWidget()};
-  const handle=widgetRoot.querySelector('[data-mini-drag]');
-  let drag=null;
-  handle.addEventListener('pointerdown',e=>{
-    if (pipWindow || e.target.closest('button') || e.button!==0) return;
-    const rect=widgetRoot.getBoundingClientRect();
-    drag={x:e.clientX-rect.left,y:e.clientY-rect.top};
-    handle.setPointerCapture(e.pointerId);
-  });
-  handle.addEventListener('pointermove',e=>{
-    if (!drag || pipWindow) return;
-    const x=Math.max(0,Math.min(innerWidth-widgetRoot.offsetWidth,e.clientX-drag.x));
-    const y=Math.max(0,Math.min(innerHeight-widgetRoot.offsetHeight,e.clientY-drag.y));
-    Object.assign(widgetRoot.style,{left:x+'px',top:y+'px',right:'auto',bottom:'auto'});
-  });
-  const stopDrag=()=>{drag=null};
-  handle.addEventListener('pointerup',stopDrag);
-  handle.addEventListener('pointercancel',stopDrag);
-  handle.addEventListener('lostpointercapture',stopDrag);
-  window.addEventListener('resize',()=>{
-    if (!pipWindow && widgetRoot.style.left && !widgetRoot.hidden) {
-      widgetRoot.style.left=Math.max(0,Math.min(innerWidth-widgetRoot.offsetWidth,parseFloat(widgetRoot.style.left)))+'px';
-      widgetRoot.style.top=Math.max(0,Math.min(innerHeight-widgetRoot.offsetHeight,parseFloat(widgetRoot.style.top)))+'px';
-    }
-  });
-  document.body.appendChild(widgetRoot);
-  return widgetRoot;
-}
-function restoreWidgetToPage() {
-  if (!widgetRoot) return;
-  widgetRoot.classList.remove('in-pip');
-  document.body.appendChild(widgetRoot);
-  widgetRoot.hidden=!data.timer || widgetDismissed || !timerPreference('floatingTimer',true);
-}
-function closeTimerWidget() {
-  const activeWindow=pipWindow;
-  pipWindow=null;
-  restoreWidgetToPage();
-  if (widgetRoot) widgetRoot.hidden=true;
-  if (activeWindow && !activeWindow.closed) activeWindow.close();
-}
-async function openTimerWidget() {
-  if (!data.timer) return;
-  widgetDismissed=false;
-  const root=getWidgetRoot(); root.hidden=false;
-  syncTimerWidget();
-  if (pipWindow || pipOpening || !window.documentPictureInPicture?.requestWindow) return;
-  // Request the PiP window directly during the Start button's user gesture.
-  pipOpening=true;
-  try {
-    const opened=await window.documentPictureInPicture.requestWindow({width:270,height:278});
-    if (!data.timer || widgetDismissed || !timerPreference('floatingTimer',true)) {opened.close();return}
-    pipWindow=opened;
-    const doc=opened.document;
-    doc.title='PINK HOUR · Pomodoro';
-    doc.body.style.cssText='margin:0;min-height:100dvh;background:#fff5f8;display:flex;align-items:stretch;';
-    installWidgetStyles(doc);
-    root.classList.add('in-pip'); doc.body.appendChild(root);
-    opened.addEventListener('pagehide',()=>{
-      if (pipWindow===opened) {pipWindow=null;restoreWidgetToPage();syncTimerWidget()}
-    },{once:true});
-    syncTimerWidget();
-  } catch {
-    // Unsupported, blocked, or no user gesture: the draggable page widget remains.
-    restoreWidgetToPage();
-  } finally {pipOpening=false}
-}
+// Desktop-only cat: the regular website never opens a browser card or PiP window.
+function hasDesktopWidget() { return typeof window.pinkDesktop?.updateTimer === 'function'; }
 function displayTime(left) {
   const seconds=Math.max(0,left);
   return String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
 }
 function syncTimerWidget() {
+  if(!hasDesktopWidget())return;
   const t=data.timer;
-  if (!t || !timerPreference('floatingTimer',true) || widgetDismissed) {
-    if(pipWindow || (widgetRoot&&!widgetRoot.hidden))closeTimerWidget();
-    return;
+  const left=t?Math.max(0,Math.ceil((t.target-elapsed(t))/1000)):0;
+  const state=t?{
+    active:true,
+    visible:timerPreference('floatingTimer',true)&&!widgetDismissed,
+    mode:t.mode,running:t.running,left,
+    progress:Math.max(0,Math.min(1,1-left*1000/t.target)),
+    topic:t.taskTitle||t.categoryName||'Focus session'
+  }:{active:false,visible:false};
+  const key=JSON.stringify(state);
+  if(key!==desktopLastState) {
+    desktopLastState=key;
+    try{window.pinkDesktop.updateTimer(state)}catch{desktopLastState=''}
   }
-  const root=getWidgetRoot(), left=Math.max(0,Math.ceil((t.target-elapsed(t))/1000));
-  const progress=Math.max(0,Math.min(1,elapsed(t)/t.target));
-  root.hidden=false; root.dataset.mode=t.mode; root.dataset.running=String(t.running);
-  root.querySelector('.mini-mode').textContent=t.mode==='break'?'BREAK':'FOCUS';
-  root.querySelector('.mini-clock').textContent=displayTime(left);
-  const title=t.taskTitle || t.categoryName || 'Focus session';
-  root.querySelector('.mini-topic').textContent=title;
-  root.querySelector('.mini-topic').title=title;
-  root.querySelector('.mini-progress > span').style.width=progress*100+'%';
-  root.querySelector('.tomato').style.setProperty('--dial-shift',(-progress*75)+'px');
-  root.querySelector('[data-mini-pause]').textContent=t.running?'Pause':'Resume';
-  root.querySelector('[data-mini-float]').hidden=!window.documentPictureInPicture?.requestWindow;
+}
+function openTimerWidget(){widgetDismissed=false;syncTimerWidget()}
+function closeTimerWidget(){syncTimerWidget()}
+if(typeof window.pinkDesktop?.onCommand==='function') {
+  window.pinkDesktop.onCommand(command=>{
+    if(command==='pause-resume'&&data.timer)startPause(false);
+    else if(command==='end')finishTimer(false);
+    else if(command==='hide'){widgetDismissed=true;syncTimerWidget()}
+  });
 }
 function timerView() {
   const t=data.timer,mode=t?.mode||timerMode;
   return '<div class="two">'+panel('Focus timer',
     '<div class="row" style="justify-content:center"><button onclick="switchMode(\'focus\')" class="'+(mode==='focus'?'primary':'')+'">Focus</button><button onclick="switchMode(\'break\')" class="'+(mode==='break'?'primary':'')+'">Break</button></div>'+
     '<div class="timer" id="timerRing" style="--pct:0%"><div class="timerinner"><small>'+mode.toUpperCase()+'</small><div class="clock" id="clock">00:00</div></div></div>'+
-    '<div class="row" style="justify-content:center"><button id="pomodoro-start" class="primary" onclick="startPause()">'+(t?.running?'Pause':t?'Resume':'Start')+'</button><button onclick="finishTimer(false)">End session</button>'+(t?'<button onclick="setTimerPreference(\'floatingTimer\',true)">Open mini timer ↗</button>':'')+'</div>')+
+    '<div class="row" style="justify-content:center"><button id="pomodoro-start" class="primary" onclick="startPause()">'+(t?.running?'Pause':t?'Resume':'Start')+'</button><button onclick="finishTimer(false)">End session</button>'+(t&&hasDesktopWidget()?'<button onclick="setTimerPreference(\'floatingTimer\',true)">Show widget</button>':'')+'</div>')+
     panel('Session setup','<label>Associated task</label><select id="pomodoro-task" '+(t?'disabled':'')+' onchange="timerTask=this.value">'+options([['','None'],...data.tasks.filter(t=>!t.archived&&!t.completedAt).map(t=>[t.id,t.title])],t?.taskId||timerTask)+'</select>'+
     '<label>Category</label><select id="pomodoro-category" '+(t?'disabled':'')+' onchange="timerCat=this.value">'+options([['','Uncategorized'],...catOptions()],t?.category||timerCat)+'</select>'+
     '<label>Hashtags</label><input id="pomodoro-tags" '+(t?'disabled':'')+' value="'+esc(t?.tags?.join(' ')||timerTags)+'" onchange="timerTags=this.value">'+
     '<div style="border-top:1px solid var(--line);margin-top:16px;padding-top:12px"><label style="display:flex;align-items:center;gap:8px"><input id="pomodoro-auto" type="checkbox" style="width:auto" '+(timerPreference('autoCycle',false)?'checked':'')+' onchange="setTimerPreference(\'autoCycle\',this.checked)"> Automatically alternate focus and break</label>'+
     '<small>Focus '+data.settings.focus+' min → break '+data.settings.break+' min → focus on the same topic. End session stops the cycle.</small>'+
-    '<label style="display:flex;align-items:center;gap:8px"><input id="pomodoro-float" type="checkbox" style="width:auto" '+(timerPreference('floatingTimer',true)?'checked':'')+' onchange="setTimerPreference(\'floatingTimer\',this.checked)"> Show floating tomato timer</label>'+
+    '<label style="display:flex;align-items:center;gap:8px"><input id="pomodoro-float" type="checkbox" style="width:auto" '+(timerPreference('floatingTimer',true)?'checked':'')+' '+(hasDesktopWidget()?'':'disabled')+' onchange="setTimerPreference(\'floatingTimer\',this.checked)"> Show desktop focus & break widget</label>'+
     '<label style="display:flex;align-items:center;gap:8px"><input id="pomodoro-chime" type="checkbox" style="width:auto" '+(timerPreference('softChime',true)?'checked':'')+' onchange="setTimerPreference(\'softChime\',this.checked)"> Soft completion bell</label></div>'+
-    '<p class="muted" style="margin-top:15px">Only elapsed, recorded focus or break time contributes to your analytics. Always-on-top mode requires a supporting browser; otherwise the mini timer stays inside PINK HOUR.</p>')+
+    '<p class="muted" style="margin-top:15px">Only elapsed, recorded focus or break time contributes to your analytics. '+(hasDesktopWidget()?'The cat stays above ordinary desktop windows. Drag its blanket to move it; right-click its clock for timer controls.':'The transparent cat timer is available when you launch PINK HOUR in desktop mode (npm run desktop).')+'</p>')+
     '</div>'+panel('Recent sessions',data.sessions.slice(-5).reverse().map(sessionRow).join('')||empty('No sessions yet.'));
 }
 function switchMode(m){if(data.timer)return alert('End the current session first.');timerMode=m;render()}

@@ -1,0 +1,37 @@
+/* True transparent native window. Deliberately do not use drag regions:
+   pointer capture + the main process move the window directly on Windows. */
+html,body{width:100%;height:100%;margin:0;background:transparent;overflow:hidden;
+  -webkit-app-region:no-drag;app-region:no-drag}
+body{user-select:none;-webkit-user-select:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.stage{position:relative;width:100%;height:100%;background:transparent;cursor:grab;
+  touch-action:none;user-select:none;-webkit-app-region:no-drag;app-region:no-drag}
+.stage[data-dragging=true]{cursor:grabbing}
+.art-layer{position:absolute;width:194px;height:178px;left:50%;top:50%;
+  transform:translate(-50%,-50%);transform-origin:center}
+@media(max-width:145px){.art-layer{transform:translate(-50%,-50%) scale(.65)}}
+.timer-cat{display:block;position:absolute;inset:1px 5px 0;width:184px;height:176px;
+  object-fit:contain;pointer-events:none;user-select:none;-webkit-user-drag:none;
+  transform-origin:50% 88%}
+.stage[data-mode=focus][data-running=true] .timer-cat{animation:gentle-cat-sway 3s ease-in-out infinite}
+.stage[data-dragging=true] .timer-cat{animation-play-state:paused}
+.cat-face{position:absolute;bottom:2px;left:50%;transform:translateX(-50%);
+  min-width:78px;min-height:37px;border:1px solid #9a6090;background:#f5d6e8f5;
+  color:#733659;border-radius:12px;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:1px;padding:3px 8px;font-family:inherit;text-shadow:none;
+  box-shadow:0 2px 6px #4f364342;cursor:pointer;-webkit-app-region:no-drag;app-region:no-drag}
+.cat-face .mode{font-size:8px;font-weight:850;letter-spacing:1.55px;line-height:1}
+.clock{font:800 21px/1.05 system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.8px}
+.stage[data-mode=break] .cat-face{border-color:#724d89;background:#e6c6f4f2;color:#58355d}
+.widget-controls{position:absolute;z-index:10;right:3px;top:3px;display:flex;gap:3px;opacity:.72;
+  transition:opacity .15s ease;-webkit-app-region:no-drag;app-region:no-drag}
+.stage:hover .widget-controls,.widget-controls:hover,.widget-controls:focus-within{opacity:1}
+.widget-control{width:24px;height:24px;padding:0;display:grid;place-items:center;
+  border:1px solid #bd8ba5;border-radius:50%;background:#fff0f8;color:#8e3659;
+  font:700 19px/1 system-ui,sans-serif;cursor:pointer;box-shadow:0 1px 5px #5f233a36;
+  -webkit-app-region:no-drag;app-region:no-drag}
+.widget-control:hover{background:#fce0eb;color:#60243c}
+.widget-control:focus-visible,.cat-face:focus-visible{outline:2px solid #a34a87;outline-offset:1px}
+.close-control:hover{background:#ffd2d8;color:#b32845}
+@media(max-width:145px){.widget-controls{right:1px;top:1px;gap:2px}.widget-control{width:19px;height:19px;font-size:15px}}
+@keyframes gentle-cat-sway{0%,100%{transform:rotate(-1.5deg) translateY(0)}50%{transform:rotate(1.5deg) translateY(-1px)}}
+@media(prefers-reduced-motion:reduce){.timer-cat{animation:none!important}.widget-controls{transition:none}}

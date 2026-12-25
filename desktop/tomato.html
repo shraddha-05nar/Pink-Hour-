@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';">
+  <title>PINK HOUR · Cat Pomodoro</title>
+  <link rel="stylesheet" href="tomato.css">
+  <script src="tomato.js" defer></script>
+</head>
+<body>
+  <main class="stage" id="stage" data-mode="focus" data-running="false" aria-label="Draggable cat Pomodoro timer">
+    <div class="art-layer">
+      <img class="timer-cat" src="break-cat.png" alt="Cozy orange cat wrapped in a lavender blanket, holding a cup of chai" draggable="false">
+      <button class="cat-face" id="cat-face" aria-label="Pomodoro timer; right-click for timer controls">
+        <span class="mode" id="mode">FOCUS</span>
+        <span class="clock" id="clock">25:00</span>
+      </button>
+    </div>
+    <div class="widget-controls" aria-label="Widget controls">
+      <button type="button" class="widget-control" id="size-button" aria-label="Make widget smaller" title="Make widget smaller">−</button>
+      <button type="button" class="widget-control close-control" id="hide-button" aria-label="Hide widget, keep timer running" title="Hide widget · timer continues">×</button>
+    </div>
+  </main>
+</body>
+</html>
